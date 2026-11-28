@@ -7,13 +7,17 @@ Created on Fri Nov 27 22:18:41 2026
 
 import numpy as np
 import matplotlib.pyplot as plt
+import scipy.sparse.linalg
+from sklearn.linear_model import Lasso
 
 
 def poly_matrix(x, q):
     return np.column_stack([x**k for k in range(q + 1)])
 
+
 def ols(X, y):
     return np.linalg.solve(X.T @ X, X.T @ y)
+
 
 def ridge(X, y, lam):
     n, d = X.shape
@@ -21,12 +25,21 @@ def ridge(X, y, lam):
     D[0, 0] = 0
     return np.linalg.solve(X.T @ X + n * lam * D, X.T @ y)
 
+
+def lasso(X, y, lam):
+    model = Lasso(alpha=lam / 2, fit_intercept=True, max_iter=1_000_000, tol=1e-6)
+    model.fit(X[:, 1:], y)
+    return np.concatenate([[model.intercept_], model.coef_])
+
+
 def train_error(X, y, beta):
     return np.mean((y - X @ beta) ** 2)
+
 
 def load(name):
     data = np.load(f"../Fichiers_TP/{name}.npy")
     return data[0], data[1]
+
 
 def fit_and_plot(x, y, q, fig):
     X = poly_matrix(x, q)
@@ -52,6 +65,7 @@ fit_and_plot(x, y, 2, 3)
 
 # Q5 - data3, vary q
 x, y = load("data3")
+x = x / np.abs(x).max()
 x_line = np.linspace(x.min(), x.max(), 200)
 plt.figure(4)
 plt.plot(x, y, 'bx', label="data")
@@ -83,4 +97,36 @@ for lam in [1e-6, 1e-4, 1e-2, 1, 100]:
 
 plt.ylim(y.min() - 1, y.max() + 1)
 plt.legend()
+
+
+# Q9 - data3, OLS vs Ridge vs LASSO
+plt.figure(6)
+plt.plot(x, y, 'bx', label="data")
+plt.plot(x_line, X_line @ ols(X, y), 'k--', label="OLS")
+
+lam_r = 1e-2
+beta_r = ridge(X, y, lam_r)
+plt.plot(x_line, X_line @ beta_r, label=f"Ridge λ={lam_r:g}")
+
+for lam in [1e-4, 1e-3, 1e-2, 1e-1, 1]:
+    beta = lasso(X, y, lam)
+    nonzero = np.flatnonzero(beta[1:]) + 1
+    print(f"LASSO λ = {lam:6.0e}   error = {train_error(X, y, beta):.4f}   "
+          f"||beta||_1 = {np.sum(np.abs(beta[1:])):.2e}   "
+          f"nonzero = {len(nonzero)}/{q}   powers kept = {list(nonzero)}")
+    plt.plot(x_line, X_line @ beta, label=f"LASSO λ={lam:g}")
+
+print("Ridge  nonzero =", np.sum(np.abs(beta_r[1:]) > 1e-10), "/", q)
+
+plt.ylim(y.min() - 1, y.max() + 1)
+plt.legend()
 plt.show()
+
+
+# Comments:
+# OLS (black dashed) wiggles wildly to pass near every point, dipping to 0.8 around 
+# x = 0.8 and below 0 near x = 0.1. That's overfitting. There are only about 25 points
+# for 13 coefficients.
+# Ridge and LASSO (λ = 10⁻³ to 10⁻²) are almost straight lines with a slight bend. 
+# They follow the overall trend and ignore the noise. LASSO does it with only 2–3 
+# terms.
